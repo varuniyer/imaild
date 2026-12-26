@@ -36,3 +36,19 @@ The page summarizes the last 30 days, or the last 7 or 90 through its links, by 
 - The tables of every DMARC record and TLS policy are folded at the end.
 
 Anyone can send a report, so the column "DKIM verified for" in those tables names the domains that signed its message. A report whose column is empty or names a domain other than its reporter's may be forged, and the summaries count it too. The page is open to anyone who can reach it, so serve it to yourself alone.
+
+## What to do about a result
+
+Under `p=reject`, receivers refuse mail that fails DMARC, so a failing source matters when you recognize it.
+
+| Result | What to do |
+|---|---|
+| Nothing authenticates an unknown source | Leave it, because it is forged mail that the policy handles. |
+| Your own server or relay fails | Check the DKIM records and the SPF record of the domain, and the signing setup of the relay. |
+| A service that you use authenticates only as its own domain | Set up DKIM for your domain in that service, or stop it from sending as you. |
+| The reporter judged the mail forwarded | Leave it, because the forwarder controls how it forwards. |
+| A source sends from a domain of yours that sends no mail | Leave it, because it is forged. |
+
+TLS failures concern mail on its way to you. An expired or mismatched certificate, an invalid TLSA record, or an MTA-STS error points at your server, so check its log when several reporters show one or when it lasts more than a day. A missing STARTTLS from a single source points at that sender's network path.
+
+Before acting on a surprising result, check "DKIM verified for" in the folded tables. `dig -x <address> +short` names the owner of a source address.
