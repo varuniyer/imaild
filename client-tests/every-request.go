@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"crypto/tls"
 	"crypto/x509"
@@ -220,7 +221,7 @@ func runIMAPCommands(network, address string, roots *x509.CertPool, encrypted bo
 		socket.imap("DELETE INBOX", "NO"), socket.imap("RENAME INBOX Former", "NO"), socket.imap("SELECT Absent", "NO"), socket.imap("BOGUS", "BAD"), ok("LOGOUT"))
 }
 
-func everyRequest(solomail, work string) error {
+func everyRequest(solomail, work string) (failure error) {
 	running, err := newServers(solomail, work)
 	if err != nil {
 		return err
@@ -329,11 +330,18 @@ func everyRequest(solomail, work string) error {
 	common := append(served, "-timeout", "5s", "-message-bytes", "6000000", "-delivery-socket", work+"/reports", "-report-addresses", "reports@example.org",
 		"-blocklists", "blocklist.invalid")
 
+	// Each server ends by printing its goroutines, so its output shows for a failed test alone.
+	var printed bytes.Buffer
+	defer func() {
+		if failure != nil {
+			os.Stderr.Write(printed.Bytes())
+		}
+	}()
 	// The first server inherits its sockets, as the parent process passes them, and serves its user plain text, since a proxy ends TLS.
 	start := func(files []*os.File, arguments ...string) (*exec.Cmd, error) {
 		server := exec.Command(solomail, arguments...)
 		server.Env = append(os.Environ(), "SSL_CERT_FILE="+work+"/certificate.pem")
-		server.ExtraFiles, server.Stdout, server.Stderr = files, os.Stdout, os.Stderr
+		server.ExtraFiles, server.Stdout, server.Stderr = files, &printed, &printed
 		return server, server.Start()
 	}
 	inherit := func(network, address string) (*os.File, string, error) {
