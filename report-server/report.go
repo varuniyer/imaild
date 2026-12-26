@@ -35,19 +35,30 @@ func (moment *unixTime) UnmarshalText(text []byte) error {
 	return err
 }
 
-// A dmarcReport is an aggregate report (RFC 9990), with the fields that the page shows.
+// A dmarcReport is an aggregate report (RFC 9990), with the fields that the page shows. A record's Reasons
+// say why its disposition differs from the policy's, and its Signatures and SPFChecks name the domains it
+// authenticated as, aligned with the From domain or not.
 type dmarcReport struct {
 	Organization string   `xml:"report_metadata>org_name"`
 	Begin        unixTime `xml:"report_metadata>date_range>begin"`
 	Domain       string   `xml:"policy_published>domain"`
+	Policy       string   `xml:"policy_published>p"`
 	Records      []struct {
-		Source      string `xml:"row>source_ip"`
-		Count       uint32 `xml:"row>count"`
-		Disposition string `xml:"row>policy_evaluated>disposition"`
-		DKIM        string `xml:"row>policy_evaluated>dkim"`
-		SPF         string `xml:"row>policy_evaluated>spf"`
-		From        string `xml:"identifiers>header_from"`
+		Source      string       `xml:"row>source_ip"`
+		Count       uint32       `xml:"row>count"`
+		Disposition string       `xml:"row>policy_evaluated>disposition"`
+		DKIM        string       `xml:"row>policy_evaluated>dkim"`
+		SPF         string       `xml:"row>policy_evaluated>spf"`
+		From        string       `xml:"identifiers>header_from"`
+		Reasons     []string     `xml:"row>policy_evaluated>reason>type"`
+		Signatures  []authResult `xml:"auth_results>dkim"`
+		SPFChecks   []authResult `xml:"auth_results>spf"`
 	} `xml:"record"`
+}
+
+type authResult struct {
+	Domain string `xml:"domain"`
+	Result string `xml:"result"`
 }
 
 // A tlsReport is an SMTP TLS report (RFC 8460), with the fields that the page shows.
@@ -68,6 +79,7 @@ type tlsReport struct {
 		FailureDetails []struct {
 			Result   string `json:"result-type"`
 			Source   string `json:"sending-mta-ip"`
+			Receiver string `json:"receiving-mx-hostname"`
 			Sessions uint32 `json:"failed-session-count"`
 		} `json:"failure-details"`
 	} `json:"policies"`

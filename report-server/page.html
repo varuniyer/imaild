@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>Mail reports</title>
+<style>
+:root { color-scheme: light dark; font-family: system-ui, sans-serif }
+body { max-width: 75rem; margin: auto; padding: 1rem }
+table { border-collapse: collapse; display: block; overflow-x: auto; margin: 1em 0 }
+th, td { border-bottom: 1px solid #8886; padding: 0.3em 0.6em; text-align: left; vertical-align: top }
+.number { text-align: right; font-variant-numeric: tabular-nums }
+.explained td:last-child { min-width: 16rem }
+.failure td:first-child { border-left: 4px solid #d03b3b }
+.totals { display: flex; flex-wrap: wrap; gap: 2rem }
+.totals b { display: block; font-size: 1.8rem }
+svg { display: block; width: 100%; max-width: 40rem; height: auto }
+.axis { display: flex; justify-content: space-between; max-width: 40rem; font-size: 0.85em }
+.key::before { content: ""; display: inline-block; width: 0.8em; height: 0.8em; margin: 0 0.3em 0 1em; background: #0ca30c }
+.key.failed::before { background: #d03b3b }
+</style>
+<p>This page shows the last {{.Days}} days, and you can switch to <a href="?days=7">7</a>, <a href="?days=30">30</a>, or <a href="?days=90">90</a> days.</p>
+{{if .Unsigned}}<p>The number of reports without a verified DKIM signature is {{.Unsigned}} of {{len .Reports}}. The tables at the end show them with an empty "DKIM verified for" column.</p>{{end}}
+
+<h1>DMARC</h1>
+<div class="totals">
+<div>Messages<b>{{.Messages.Total}}</b></div>
+<div>Passed DMARC<b>{{with .Messages.Rate}}{{.}}{{else}}none{{end}}</b></div>
+<div>Failed<b>{{.Messages.Failed}}</b></div>
+</div>
+{{if .Messages.Total}}
+{{template "chart" .MailChart}}
+<table>
+<tr><th>Domain</th><th>Published policy</th><th class="number">Messages</th><th class="number">Passed</th></tr>
+{{range .Domains}}<tr{{if .Messages.Failed}} class="failure"{{end}}><td>{{.Domain}}</td><td>{{.Policy}}{{if eq .Policy "none"}} (failures are reported and still delivered){{end}}</td><td class="number">{{.Messages.Total}}</td><td class="number">{{with .Messages.Rate}}{{.}}{{else}}none{{end}}</td></tr>
+{{end}}</table>
+<h2>Sources</h2>
+<table class="explained">
+<tr><th>Source</th><th>From</th><th class="number">Messages</th><th class="number">Failed</th><th class="number">DKIM passed</th><th class="number">SPF passed</th><th>Authenticated as</th><th>What it means</th></tr>
+{{range .Sources}}<tr{{if .Messages.Failed}} class="failure"{{end}}><td>{{.Source}}</td><td>{{.From}}</td><td class="number">{{.Messages.Total}}</td><td class="number">{{.Messages.Failed}}</td><td class="number">{{.DKIM}}</td><td class="number">{{.SPF}}</td><td>{{range .AuthenticatedAs}}{{.}}<br>{{end}}</td><td>{{.Advice}}</td></tr>
+{{end}}</table>
+{{end}}
+
+<h1>SMTP TLS</h1>
+<div class="totals">
+<div>Sessions<b>{{.Sessions.Total}}</b></div>
+<div>Passed<b>{{with .Sessions.Rate}}{{.}}{{else}}none{{end}}</b></div>
+<div>Failed<b>{{.Sessions.Failed}}</b></div>
+</div>
+{{if .Sessions.Total}}{{template "chart" .SessionChart}}{{end}}
+{{if .Failures}}<table class="explained">
+<tr><th>Domain</th><th>Failure</th><th class="number">Sessions</th><th>Source</th><th>Receiving server</th><th>What it means</th></tr>
+{{range .Failures}}<tr class="failure"><td>{{.Domain}}</td><td>{{.Result}}</td><td class="number">{{.Sessions}}</td><td>{{.Source}}</td><td>{{.Receiver}}</td><td>{{.Meaning}}</td></tr>
+{{end}}</table>{{end}}
+
+<details>
+<summary>Every DMARC record and TLS policy</summary>
+<table>
+<tr><th>Day</th><th>Reporter</th><th>DKIM verified for</th><th>Domain</th><th>From</th><th>Source</th><th>Messages</th><th>DKIM</th><th>SPF</th><th>Disposition</th></tr>
+{{range .Reports}}{{with $stored := .}}{{with .DMARC}}{{$report := .}}{{range .Records}}
+<tr{{if not (passed .DKIM .SPF)}} class="failure"{{end}}><td>{{day $report.Begin.Time}}</td><td>{{$report.Organization}}</td><td>{{$stored.DKIMDomains}}</td><td>{{$report.Domain}}</td><td>{{.From}}</td><td>{{.Source}}</td><td>{{.Count}}</td><td>{{.DKIM}}</td><td>{{.SPF}}</td><td>{{.Disposition}}</td></tr>
+{{- end}}{{end}}{{end}}{{end}}
+</table>
+<table>
+<tr><th>Day</th><th>Reporter</th><th>DKIM verified for</th><th>Domain</th><th>Policy</th><th>Successful sessions</th><th>Failed sessions</th></tr>
+{{range .Reports}}{{with $stored := .}}{{with .TLS}}{{$report := .}}{{range .Policies}}
+<tr{{if .Summary.Failures}} class="failure"{{end}}><td>{{day $report.Range.Start}}</td><td>{{$report.Organization}}</td><td>{{$stored.DKIMDomains}}</td><td>{{.Policy.Domain}}</td><td>{{.Policy.Type}}</td><td>{{.Summary.Successes}}</td><td>{{.Summary.Failures}}</td></tr>
+{{- end}}{{end}}{{end}}{{end}}
+</table>
+</details>
+</html>
+{{define "chart"}}<p><span class="key">passed</span><span class="key failed">failed</span> · the tallest day has {{.Peak}}.</p>
+<svg viewBox="0 0 {{.Width}} {{.Height}}" role="img" aria-label="Passed and failed per day, {{.First}} to {{.Last}}">
+<line x1="0" y1="{{.Baseline}}" x2="{{.Width}}" y2="{{.Baseline}}" stroke="currentColor" stroke-opacity="0.3"/>
+{{$baseline := .Baseline}}{{range .Bars}}<g><title>{{.Title}}</title><rect x="{{.X}}" y="0" width="{{.Width}}" height="{{$baseline}}" fill="transparent"/>{{with .PassedPath}}<path d="{{.}}" fill="#0ca30c"/>{{end}}{{with .FailedPath}}<path d="{{.}}" fill="#d03b3b"/>{{end}}</g>
+{{end}}</svg>
+<div class="axis"><span>{{.First}}</span><span>{{.Last}}</span></div>{{end}}

@@ -10,12 +10,13 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 )
 
 const dmarcXML = `<?xml version="1.0" encoding="UTF-8"?>
 <feedback xmlns="urn:ietf:params:xml:ns:dmarc-2.0">
 <report_metadata><org_name>reporter.example</org_name><report_id>1</report_id>
-<date_range><begin>1735171200</begin><end>1735257599</end></date_range></report_metadata>
+<date_range><begin>1798070400</begin><end>1798156799</end></date_range></report_metadata>
 <policy_published><domain>example.org</domain><p>reject</p></policy_published>
 <record><row><source_ip>192.0.2.7</source_ip><count>3</count>
 <policy_evaluated><disposition>reject</disposition><dkim>fail</dkim><spf>fail</spf></policy_evaluated></row>
@@ -91,6 +92,9 @@ func serve(handler http.Handler, method, path string, body []byte) *httptest.Res
 	return response
 }
 
+// clock is the day after the newest of the test reports.
+func clock() time.Time { return time.Date(2026, 12, 26, 12, 0, 0, 0, time.UTC) }
+
 func TestDeliveryAndPage(t *testing.T) {
 	directory := t.TempDir()
 	reports, err := openReportStore(directory, 2)
@@ -120,8 +124,8 @@ func TestDeliveryAndPage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	body := serve(pageHandler(reopened), "GET", "/", nil).Body.String()
-	for _, text := range []string{"reporter.example", "192.0.2.7", "&lt;script&gt;.example.org", "2024-12-26", "sender.example", "certificate-expired from 198.51.100.9: 2", "2026-12-25"} {
+	body := serve(pageHandler(reopened, clock), "GET", "/", nil).Body.String()
+	for _, text := range []string{"reporter.example", "192.0.2.7", "&lt;script&gt;.example.org", "2026-12-24", "sender.example", "certificate-expired", "198.51.100.9", "The certificate has expired.", "95.3%", "Nothing authenticates it.", "2026-12-25"} {
 		if !strings.Contains(body, text) {
 			t.Errorf("the page leaves out %q", text)
 		}
@@ -129,7 +133,7 @@ func TestDeliveryAndPage(t *testing.T) {
 	if strings.Contains(body, "<script>") {
 		t.Error("the page holds a report's text as markup")
 	}
-	if response := serve(pageHandler(reopened), "POST", "/messages", attachment(gzipped(dmarcXML))); response.Code == http.StatusOK {
+	if response := serve(pageHandler(reopened, clock), "POST", "/messages", attachment(gzipped(dmarcXML))); response.Code == http.StatusOK {
 		t.Error("the page's handler took a delivery")
 	}
 

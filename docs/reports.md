@@ -28,4 +28,11 @@ SoloMail checks SPF, DKIM, and DMARC on a report's message as on every other, an
 
 `report-server` takes messages of at most 10 MiB and reads reports of at most 10 MiB after decompression. It keeps each message as a file, and `-report-capacity` sets how many of the newest it keeps, 1000 at the start. The kept reports also total at most 32 MiB after decompression, which bounds the memory that they take.
 
-The page lists each DMARC record and each TLS policy, and marks the ones with failures. Anyone can send a report, so the column "DKIM verified for" names the domains that signed its message. A report whose column is empty or names a domain other than its reporter's may be forged. The page is open to anyone who can reach it, so serve it to yourself alone.
+The page summarizes the last 30 days, or the last 7 or 90 through its links, by the day in UTC on which each report's period starts. It is HTML and SVG alone.
+
+- For DMARC, it shows the messages and the share that passed, a chart of each day, and each domain's published policy.
+- It lists each source address with its From domain, what it passed, the domains it authenticated as, and what those results mean. Sources with failures come first.
+- For SMTP TLS, it shows the sessions, a chart of each day, and each type of failure with its meaning.
+- The tables of every DMARC record and TLS policy are folded at the end.
+
+Anyone can send a report, so the column "DKIM verified for" in those tables names the domains that signed its message. A report whose column is empty or names a domain other than its reporter's may be forged, and the summaries count it too. The page is open to anyone who can reach it, so serve it to yourself alone.

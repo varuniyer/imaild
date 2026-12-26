@@ -5,7 +5,6 @@ package main
 import (
 	"errors"
 	"flag"
-	"html/template"
 	"io"
 	"log"
 	"net"
@@ -44,50 +43,6 @@ func deliveryHandler(reports *reportStore) http.Handler {
 		case err != nil:
 			log.Print(err)
 			http.Error(response, "The server failed to store the message.", http.StatusInternalServerError)
-		}
-	})
-	return router
-}
-
-var page = template.Must(template.New("reports").Funcs(template.FuncMap{
-	"day":     func(moment time.Time) string { return moment.UTC().Format(time.DateOnly) },
-	"passing": func(dkim, spf string) bool { return dkim == "pass" || spf == "pass" },
-}).Parse(`<!DOCTYPE html>
-<html lang="en">
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width">
-<title>Mail reports</title>
-<style>
-:root { color-scheme: light dark; font-family: system-ui, sans-serif }
-table { border-collapse: collapse; display: block; overflow-x: auto }
-th, td { border: 1px solid; padding: 0.25em 0.5em; text-align: left }
-.failure { font-weight: bold; color: #c00 }
-</style>
-<h1>DMARC</h1>
-<table>
-<tr><th>Day</th><th>Reporter</th><th>DKIM verified for</th><th>Domain</th><th>From</th><th>Source</th><th>Messages</th><th>DKIM</th><th>SPF</th><th>Disposition</th></tr>
-{{range .}}{{with $stored := .}}{{with .DMARC}}{{$report := .}}{{range .Records}}
-<tr{{if not (passing .DKIM .SPF)}} class="failure"{{end}}><td>{{day $report.Begin.Time}}</td><td>{{$report.Organization}}</td><td>{{$stored.DKIMDomains}}</td><td>{{$report.Domain}}</td><td>{{.From}}</td><td>{{.Source}}</td><td>{{.Count}}</td><td>{{.DKIM}}</td><td>{{.SPF}}</td><td>{{.Disposition}}</td></tr>
-{{- end}}{{end}}{{end}}{{end}}
-</table>
-<h1>SMTP TLS</h1>
-<table>
-<tr><th>Day</th><th>Reporter</th><th>DKIM verified for</th><th>Domain</th><th>Policy</th><th>Successful sessions</th><th>Failed sessions</th><th>Failures</th></tr>
-{{range .}}{{with $stored := .}}{{with .TLS}}{{$report := .}}{{range .Policies}}
-<tr{{if .Summary.Failures}} class="failure"{{end}}><td>{{day $report.Range.Start}}</td><td>{{$report.Organization}}</td><td>{{$stored.DKIMDomains}}</td><td>{{.Policy.Domain}}</td><td>{{.Policy.Type}}</td><td>{{.Summary.Successes}}</td><td>{{.Summary.Failures}}</td><td>{{range .FailureDetails}}{{.Result}} from {{.Source}}: {{.Sessions}}<br>{{end}}</td></tr>
-{{- end}}{{end}}{{end}}{{end}}
-</table>
-</html>
-`))
-
-func pageHandler(reports *reportStore) http.Handler {
-	router := http.NewServeMux()
-	router.HandleFunc("GET /{$}", func(response http.ResponseWriter, _ *http.Request) {
-		// The reports are strangers' text, so the page's policy permits inline styles and blocks every other resource.
-		response.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'")
-		response.Header().Set("Content-Type", "text/html; charset=utf-8")
-		if err := page.Execute(response, reports.newestFirst()); err != nil {
-			log.Print(err)
 		}
 	})
 	return router
@@ -135,5 +90,5 @@ func main() {
 		log.Fatal((&http.Server{Handler: handler, ReadTimeout: requestTime, WriteTimeout: requestTime}).Serve(listener))
 	}
 	go serve(deliveryListener, deliveryHandler(reports))
-	serve(pageListener, pageHandler(reports))
+	serve(pageListener, pageHandler(reports, time.Now))
 }
