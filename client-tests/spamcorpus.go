@@ -2,48 +2,26 @@ package main
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"io"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strings"
 )
 
-func spamBayes(work string) error {
-	if err := fetchSpamBayes(work + "/spambayes"); err != nil {
+func download(url string, writer io.Writer) error {
+	response, err := http.Get(url)
+	if err != nil {
 		return err
 	}
-	if err := fetchPython(work + "/python"); err != nil {
-		return err
+	defer response.Body.Close()
+	if response.StatusCode >= 400 {
+		return errors.New(url + ": " + response.Status)
 	}
-	environment := work + "/environment"
-	if err := run(nil, work+"/python/bin/python3", "-m", "venv", environment); err != nil {
-		return err
-	}
-	if err := run(nil, environment+"/bin/pip", "install", "--quiet", "--disable-pip-version-check", "pydantic"); err != nil {
-		return err
-	}
-	if err := run([]string{"PATH=" + environment + "/bin:" + os.Getenv("PATH")}, "go", "test", "-run", "^TestSpamBayes$", "-v", "-spambayes", work+"/spambayes/spambayes", "."); err != nil {
-		return err
-	}
-	// Each pair holds pydantic's name for a refusal and an input that the script must refuse with it:
-	// a key outside of the inputs, a string in a number's place, and a number that is not finite.
-	for _, refused := range [][2]string{
-		{"extra_forbidden", `{"tails": [], "counts": [], "tables": [], "more": []}`},
-		{"float_type", `{"tails": [["0.5", 2]], "counts": [], "tables": []}`},
-		{"finite_number", `{"tails": [[NaN, 2]], "counts": [], "tables": []}`},
-	} {
-		refusal, input := refused[0], refused[1]
-		var message bytes.Buffer
-		command := exec.Command(environment+"/bin/python3", "-I", "client-tests/spambayes.py", work+"/spambayes/spambayes")
-		command.Stdin, command.Stderr = strings.NewReader(input+"\n"), &message
-		if err := command.Run(); err == nil || !strings.Contains(message.String(), "type="+refusal+",") {
-			os.Stderr.Write(message.Bytes())
-			return fmt.Errorf("client-tests/spambayes.py must refuse %s with %s", input, refusal)
-		}
-	}
-	return nil
+	_, err = io.Copy(writer, response.Body)
+	return err
 }
 
 func spamCorpus(work string) error {

@@ -1,27 +1,20 @@
 package main
 
 import (
-	"bytes"
+	"crypto/sha256"
 	"encoding/json"
-	"flag"
 	"fmt"
 	"math"
 	"math/rand/v2"
-	"os/exec"
-	"path/filepath"
+	"os"
 	"slices"
 	"testing"
 )
 
-var spamBayes = flag.String("spambayes", "", "directory that holds SpamBayes's spambayes package, which the spambayes client test fetches")
-
-// TestSpamBayes gives generated inputs to the filter's score and to SpamBayes's own code, which
-// client-tests/spambayes.py runs, and requires the same chi-square probabilities, token
-// probabilities, and scores. A count of SpamBayes's is messageUnits of the filter's.
+// TestSpamBayes gives generated inputs to the filter's score and requires the chi-square probabilities, token
+// probabilities, and scores that SpamBayes computed for them, which testdata/ records (see
+// docs/tests.md). A count of SpamBayes's is messageUnits of the filter's.
 func TestSpamBayes(t *testing.T) {
-	if *spamBayes == "" {
-		t.Skip("-spambayes names no directory")
-	}
 	// tied marks a table whose one message has a tie at the cut of the tokens that count.
 	type countTable struct {
 		Spam     uint64               `json:"spam"`
@@ -100,28 +93,24 @@ func TestSpamBayes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// -I keeps Python from the environment's variables and from the user's packages, and the new
-	// directory holds no configuration for SpamBayes's options.
-	script, err := filepath.Abs("client-tests/spambayes.py")
-	if err != nil {
-		t.Fatal(err)
-	}
-	python := exec.Command("python3", "-I", script, *spamBayes)
-	python.Dir, python.Stdin = t.TempDir(), bytes.NewReader(encoded)
-	var failure bytes.Buffer
-	python.Stderr = &failure
-	printed, err := python.Output()
-	if err != nil {
-		t.Fatalf("SpamBayes failed with %v: %s", err, failure.Bytes())
-	}
 	var results struct {
-		Options       []float64   `json:"options"`
-		Tails         []float64   `json:"tails"`
-		Probabilities []float64   `json:"probabilities"`
-		Scores        [][]float64 `json:"scores"`
+		InputsSHA256 string      `json:"inputs_sha256"`
+		Options      []float64   `json:"options"`
+		Tails        []float64   `json:"tails"`
+		Scores       [][]float64 `json:"scores"`
 	}
-	if err := json.Unmarshal(printed, &results); err != nil {
-		t.Fatal(err)
+	var probabilities []float64
+	for file, result := range map[string]any{"testdata/spambayes.json": &results, "testdata/spambayes-probabilities.json": &probabilities} {
+		recorded, err := os.ReadFile(file)
+		if err == nil {
+			err = json.Unmarshal(recorded, result)
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	if digest := fmt.Sprintf("%x", sha256.Sum256(encoded)); digest != results.InputsSHA256 {
+		t.Fatalf("the generated inputs have the SHA-256 %s, and the recorded answers are for %s", digest, results.InputsSHA256)
 	}
 
 	if !slices.Equal(results.Options, []float64{assumedProbability, strength, 0.1, 150, spamCutoff, hamCutoff}) {
@@ -135,8 +124,8 @@ func TestSpamBayes(t *testing.T) {
 	}
 	// Both sides compute a probability with the same divisions, products, and sums, so the bits are equal.
 	for index, counts := range inputs.Counts {
-		if probability := tokenProbability(messageUnits*counts[0], messageUnits*counts[1], messageUnits*counts[2], messageUnits*counts[3]); probability != results.Probabilities[index] {
-			t.Errorf("the probability of the counts %v is %v, and SpamBayes's is %v", counts, probability, results.Probabilities[index])
+		if probability := tokenProbability(messageUnits*counts[0], messageUnits*counts[1], messageUnits*counts[2], messageUnits*counts[3]); probability != probabilities[index] {
+			t.Errorf("the probability of the counts %v is %v, and SpamBayes's is %v", counts, probability, probabilities[index])
 		}
 	}
 	for tableIndex, table := range inputs.Tables {

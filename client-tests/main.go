@@ -11,8 +11,7 @@ import (
 	"strings"
 )
 
-var errUsage = errors.New("usage: go run ./client-tests swaks|mbsync|imaptest|pebble|wkd <solomail binary>, " +
-	"fetch-python|fetch-spambayes <directory>, spambayes, or spam-corpus")
+var errUsage = errors.New("usage: go run ./client-tests swaks|mbsync|imaptest|pebble|wkd <solomail binary>, or spam-corpus")
 
 func run(env []string, name string, arguments ...string) error {
 	command := exec.Command(name, arguments...)
@@ -46,17 +45,6 @@ func runTest(arguments []string) error {
 		}
 		defer os.RemoveAll(work)
 		return serverTests[name](solomail, work)
-	case name == "fetch-python" && len(operands) == 1:
-		return fetchPython(operands[0])
-	case name == "fetch-spambayes" && len(operands) == 1:
-		return fetchSpamBayes(operands[0])
-	case name == "spambayes" && len(operands) == 0:
-		work, err := makeWorkDirectory()
-		if err != nil {
-			return err
-		}
-		defer os.RemoveAll(work)
-		return spamBayes(work)
 	case name == "spam-corpus" && len(operands) == 0:
 		work, err := makeWorkDirectory()
 		if err != nil {

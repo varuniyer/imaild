@@ -2,12 +2,10 @@
 package main
 
 import (
-	"bytes"
 	"errors"
 	"io"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strings"
 )
 
@@ -53,31 +51,6 @@ func unprivilegedChecks(work string) error {
 		{"go test ./...", func(log io.Writer) error { return run(log, repository, nil, "go", "test", "./...") }},
 		{"client-tests pebble", func(log io.Writer) error { return runClientTest(log, "pebble") }},
 		{"client-tests wkd", func(log io.Writer) error { return runClientTest(log, "wkd") }},
-		{"python_checks", func(log io.Writer) error {
-			var spamBayes bytes.Buffer
-			err := run(io.MultiWriter(log, &spamBayes), repository, nil, clientTests, "spambayes")
-			if err != nil {
-				return err
-			}
-			if !regexp.MustCompile(`(?m)^--- PASS: TestSpamBayes `).Match(spamBayes.Bytes()) {
-				return errors.New("TestSpamBayes failed")
-			}
-			pythonChecks := work + "/python-checks"
-			python, spamBayesSource := work+"/python", work+"/spambayes"
-			for _, command := range [][]string{
-				{clientTests, "fetch-python", python},
-				{python + "/bin/python3", "-m", "venv", pythonChecks},
-				{pythonChecks + "/bin/pip", "install", "--quiet", "ruff", "basedpyright", "pydantic"},
-				{pythonChecks + "/bin/ruff", "format", "--no-cache", "--check", "client-tests"},
-				{clientTests, "fetch-spambayes", spamBayesSource},
-			} {
-				if err := run(log, repository, nil, command[0], command[1:]...); err != nil {
-					return err
-				}
-			}
-			return run(log, repository, []string{"PYTHONPATH=" + spamBayesSource + "/spambayes"}, pythonChecks+"/bin/basedpyright", "--warnings",
-				"--pythonpath", pythonChecks+"/bin/python", "--project", "client-tests")
-		}},
 		{"cross_builds", func(log io.Writer) error {
 			for _, architecture := range architectures {
 				if err := run(log, repository, []string{"GOARCH=" + architecture}, "go", "build", "-o", work+"/solomail-linux-"+architecture, "."); err != nil {
