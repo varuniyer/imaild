@@ -11,7 +11,7 @@ import (
 	"strings"
 )
 
-var errUsage = errors.New("usage: go run ./client-tests swaks|mbsync|imaptest|pebble|wkd <solomail binary>, or spam-corpus")
+var errUsage = errors.New("usage: go run ./client-tests swaks|mbsync|imaptest|pebble|wkd|every-request <solomail binary>, or spam-corpus")
 
 func run(env []string, name string, arguments ...string) error {
 	command := exec.Command(name, arguments...)
@@ -32,7 +32,7 @@ func runTest(arguments []string) error {
 		return errUsage
 	}
 	name, operands := arguments[0], arguments[1:]
-	serverTests := map[string]func(solomail, work string) error{"swaks": swaks, "mbsync": mbsync, "imaptest": imaptest, "pebble": pebble, "wkd": wkd}
+	serverTests := map[string]func(solomail, work string) error{"swaks": swaks, "mbsync": mbsync, "imaptest": imaptest, "pebble": pebble, "wkd": wkd, "every-request": everyRequest}
 	switch {
 	case serverTests[name] != nil && len(operands) == 1:
 		solomail, err := filepath.Abs(operands[0])

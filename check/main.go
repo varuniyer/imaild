@@ -51,6 +51,7 @@ func unprivilegedChecks(work string) error {
 		}},
 		{"go test ./...", func(log io.Writer) error { return run(log, repository, nil, "go", "test", "./...") }},
 		{"client-tests pebble", func(log io.Writer) error { return runClientTest(log, "pebble") }},
+		{"client-tests every-request", func(log io.Writer) error { return runClientTest(log, "every-request") }},
 		{"client-tests wkd", func(log io.Writer) error { return runClientTest(log, "wkd") }},
 		{"cross_builds", func(log io.Writer) error {
 			for _, architecture := range architectures {
