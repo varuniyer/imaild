@@ -18,6 +18,7 @@ const unprivilegedFlag = "-unprivileged"
 func unprivilegedChecks(work string) error {
 	repository := filepath.Join(work, repositoryName)
 	solomail, clientTests := work+"/solomail", work+"/client-tests"
+	packages := []string{".", "./report-server"}
 	for _, arguments := range [][]string{
 		{"get", "-u", "-t", "./..."},
 		{"mod", "tidy"},
@@ -39,12 +40,12 @@ func unprivilegedChecks(work string) error {
 			if err := run(log, repository, nil, "go", "vet", "./..."); err != nil {
 				return err
 			}
-			packages, err := capturedOutput(log, repository, nil, "go", "list", "-deps", "-f", "{{if not .Standard}}{{.ImportPath}}{{end}}", ".")
+			imported, err := capturedOutput(log, repository, nil, "go", append([]string{"list", "-deps", "-f", "{{if not .Standard}}{{.ImportPath}}{{end}}"}, packages...)...)
 			if err != nil {
 				return err
 			}
-			if packages != "SoloMail" {
-				return errors.New("The build imports packages from outside the standard library: " + packages)
+			if imported != "SoloMail\nSoloMail/report-server" {
+				return errors.New("The builds import packages from outside the standard library: " + imported)
 			}
 			return run(log, repository, nil, "go", "run", "golang.org/x/vuln/cmd/govulncheck@latest", "./...")
 		}},
@@ -53,26 +54,30 @@ func unprivilegedChecks(work string) error {
 		{"client-tests wkd", func(log io.Writer) error { return runClientTest(log, "wkd") }},
 		{"cross_builds", func(log io.Writer) error {
 			for _, architecture := range architectures {
-				if err := run(log, repository, []string{"GOARCH=" + architecture}, "go", "build", "-o", work+"/solomail-linux-"+architecture, "."); err != nil {
-					return err
+				for _, program := range packages {
+					if err := run(log, repository, []string{"GOARCH=" + architecture}, "go", "build", "-o", os.DevNull, program); err != nil {
+						return err
+					}
 				}
 			}
 			return nil
 		}},
 	}
 	// By default Go may spend the whole fuzz time minimizing one new input, so each gets one execution.
-	listing, err := capturedOutput(os.Stdout, repository, nil, "go", "test", "-list", ".", ".")
-	if err != nil {
-		return err
-	}
-	// The list also names the other tests and ends with the package's result line.
-	for _, target := range strings.Fields(listing) {
-		if !strings.HasPrefix(target, "Fuzz") {
-			continue
+	for _, program := range packages {
+		listing, err := capturedOutput(os.Stdout, repository, nil, "go", "test", "-list", ".", program)
+		if err != nil {
+			return err
 		}
-		checks = append(checks, check{"fuzz " + target, func(log io.Writer) error {
-			return run(log, repository, nil, "go", "test", "-run", "^$", "-fuzz", "^"+target+"$", "-fuzztime", "60s", "-fuzzminimizetime", "1x", ".")
-		}})
+		// The list also names the other tests and ends with the package's result line.
+		for _, target := range strings.Fields(listing) {
+			if !strings.HasPrefix(target, "Fuzz") {
+				continue
+			}
+			checks = append(checks, check{"fuzz " + target, func(log io.Writer) error {
+				return run(log, repository, nil, "go", "test", "-run", "^$", "-fuzz", "^"+target+"$", "-fuzztime", "60s", "-fuzzminimizetime", "1x", program)
+			}})
+		}
 	}
 	return inParallel(checks)
 }
