@@ -4,7 +4,7 @@
 
 <sub>[Renée French](https://reneefrench.blogspot.com/) designed the Go gopher, and [Takuya Ueda](https://github.com/golang-samples/gopher-vector) vectorized it ([CC BY 3.0](https://creativecommons.org/licenses/by/3.0/)). I moved its paws and added the cap and the envelope.</sub>
 
-SoloMail is a mail server for one person's mailbox, written in Go. The name states what it serves, mail for one user. Today it receives mail over SMTP, stores each message as a file, serves the mailboxes over IMAP, and hands the messages that its user submits to an SMTP relay. It publishes an MTA-STS policy and a DANE TLSA record, so senders can require TLS and pin the certificate's key. The binary holds SoloMail's own code and Go's standard library alone, which one of the checks in [Builds](docs/builds.md) confirms, and the tests compare that code with other implementations of SMTP, IMAP, SPF, DKIM, and DMARC.
+SoloMail is a mail server for one person's mailbox, written in Go. The name states what it serves, mail for one user. Today it receives mail over SMTP, stores each message as a file, serves the mailboxes over IMAP, and hands the messages that its user submits to an SMTP relay. It publishes an MTA-STS policy and a DANE TLSA record, so senders can require TLS and pin the certificate's key. A second program shows the DMARC and TLS reports that other servers send (see [DMARC and TLS reports](docs/reports.md)). Each binary holds SoloMail's own code and Go's standard library alone, which one of the checks in [Builds](docs/builds.md) confirms, and the tests compare that code with other implementations of SMTP, IMAP, SPF, DKIM, and DMARC.
 
 ## Quickstart
 
@@ -59,6 +59,7 @@ curl --cacert certificate.pem --user me 'imaps://localhost:9930/INBOX;UID=1'
 - [Certificates](docs/certificates.md) covers the two sources of the TLS certificate, the ACME client, the renewals, and the TLSA record.
 - [MTA-STS](docs/mta-sts.md) covers the policy that tells senders to require TLS, the listeners that serve it, and the id of its DNS record.
 - [Web Key Directory](docs/web-key-directory.md) covers the optional publication of an OpenPGP public key.
+- [DMARC and TLS reports](docs/reports.md) covers `report-server`, which keeps the reports that other servers send and shows them on a web page.
 - [Relay](docs/relay.md) covers the attempts to hand a queued message to the relay and the notice of a failure.
 - [Running it](docs/running.md) shows the command with every flag that it requires, the password hash, and the flags that set limits.
 - [Storage](docs/storage.md) describes the files of the mailboxes and of the queue.

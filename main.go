@@ -10,6 +10,7 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/pem"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -74,7 +75,8 @@ type backend struct {
 	resolver   resolver
 	blocklists []string
 	// The filter is nil for a server without a spam filter.
-	filter *spamFilter
+	filter  *spamFilter
+	reports *reportServer
 }
 
 // The server asks for a session once TLS covers a connection, so the blocklists answer once for
@@ -90,10 +92,12 @@ func (mailBackend *backend) newSession(connection *serverConnection) session {
 // is that message's MAIL FROM address.
 type deliverySession struct {
 	*backend
-	connection  *serverConnection
-	sender      string
-	deliveredTo string
-	blocklisted bool
+	connection      *serverConnection
+	sender          string
+	deliveredTo     string
+	blocklisted     bool
+	forReportServer bool
+	forMailbox      bool
 }
 
 func (receivingSession *deliverySession) mail(sender string) *reply {
@@ -116,6 +120,11 @@ func (receivingSession *deliverySession) rcpt(recipient string) *reply {
 		return &reply{550, "5.1.1 This server holds mail only for the addresses and domains it accepts."}
 	}
 	receivingSession.deliveredTo += "Delivered-To: " + recipient + "\r\n"
+	if receivingSession.reports != nil && receivingSession.reports.addresses[strings.ToLower(recipient)] {
+		receivingSession.forReportServer = true
+	} else {
+		receivingSession.forMailbox = true
+	}
 	return nil
 }
 
@@ -278,6 +287,27 @@ func (receivingSession *deliverySession) data(content []byte) *reply {
 	}
 	results = append(results, authenticationResult{"dmarc", dmarcResult, []authenticationProperty{{"header.from", hostCharacters(fromDomain)}}})
 
+	if receivingSession.forReportServer {
+		var signed []string
+		for _, verification := range verifications {
+			if verification.result == "pass" {
+				signed = append(signed, hostCharacters(verification.domain))
+			}
+		}
+		switch err := receivingSession.reports.deliver(content, signed); {
+		case errors.Is(err, errNotReport):
+			if !receivingSession.forMailbox {
+				return &reply{550, "5.6.0 This address takes DMARC and TLS reports alone."}
+			}
+		case err != nil:
+			log.Print(err)
+			return &reply{451, "4.3.0 The server failed to store the report."}
+		}
+		if !receivingSession.forMailbox {
+			return nil
+		}
+	}
+
 	state := receivingSession.connection.tlsState
 	added := "Return-Path: <" + receivingSession.sender + ">\r\n" + receivingSession.deliveredTo + fmt.Sprintf("Received: from %s (%s) by %s with ESMTPS (%s %s); %s\r\nAuthentication-Results: %s\r\n",
 		helo, receivingSession.connection.peer, receivingSession.hostname, tls.VersionName(state.Version), tls.CipherSuiteName(state.CipherSuite), time.Now().Format(time.RFC1123Z),
@@ -315,6 +345,7 @@ var storeFailure = &reply{451, "4.3.0 The server failed to store the message."}
 func (receivingSession *deliverySession) reset() {
 	receivingSession.sender = ""
 	receivingSession.deliveredTo = ""
+	receivingSession.forReportServer, receivingSession.forMailbox = false, false
 }
 
 func main() {
@@ -377,6 +408,8 @@ func main() {
 	mtaSTSDomains := flag.String("mta-sts-domains", "", "domains whose \"mta-sts\" names the certificate of -mta-sts-tls-listen holds, separated by commas")
 	mtaSTSPolicy := mtaSTSFlags(flag.CommandLine)
 	publicKeyFile := flag.String("pgp-public-key", "", "OpenPGP public key in binary form, which the listener of -mta-sts-listen serves through Web Key Directory")
+	deliverySocket := flag.String("delivery-socket", "", "path of the Unix socket on which report-server takes the messages of -report-addresses")
+	reportAddresses := flag.String("report-addresses", "", "addresses whose mail goes to the report server, separated by commas")
 	flag.Parse()
 	if *dataDirectory == "" || *hostname == "" || *recipients == "" || *user == "" || *passwordHashFile == "" || *relayAddress == "" || *relayUser == "" || *relayPasswordFile == "" || *dkimDomain == "" || *dkimSelector == "" || *dkimKeyFile == "" {
 		flag.Usage()
@@ -390,6 +423,9 @@ func main() {
 	}
 	if (*mtaSTSTLSListen == "") != (*mtaSTSDomains == "") || *mtaSTSTLSListen != "" && *desecTokenFile == "" {
 		log.Fatal("solomail takes -mta-sts-tls-listen and -mta-sts-domains together, and only with -desec-token.")
+	}
+	if (*deliverySocket == "") != (*reportAddresses == "") {
+		log.Fatal("solomail takes -delivery-socket and -report-addresses together.")
 	}
 	var publicKey []byte
 	if *publicKeyFile != "" {
@@ -451,6 +487,9 @@ func main() {
 	if *filtering {
 		receiving.filter = openSpamFilter(filepath.Join(*dataDirectory, spamFilterName), *hostname)
 	}
+	if *deliverySocket != "" {
+		receiving.reports = newReportServer(*deliverySocket, *reportAddresses)
+	}
 	encryption := &tls.Config{}
 	if *desecTokenFile == "" {
 		certificate, err := tls.LoadX509KeyPair(*certificateFile, *certificateKeyFile)
@@ -492,6 +531,13 @@ func main() {
 	}
 	for _, recipient := range strings.Split(*recipients, ",") {
 		receiving.recipients[strings.ToLower(strings.TrimSpace(recipient))] = true
+	}
+	if receiving.reports != nil {
+		for address := range receiving.reports.addresses {
+			if !accepted(receiving.recipients, address) {
+				log.Fatalf("-report-addresses names %s, which -recipients leaves out.", address)
+			}
+		}
 	}
 	passwordHash, err := os.ReadFile(*passwordHashFile)
 	if err != nil {
